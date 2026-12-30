@@ -105,22 +105,7 @@ def delete_db_entries(ids_to_delete: list) -> bool:
         print(f"Delete Error: {e}")
         return False
 
-# --- TEXT METRIC FUNCTIONS ---
-def calculate_text_metrics(text):
-    if not text: return None
-    words = text.split()
-    sentences = [s for s in text.split('.') if s.strip()]
-    word_count = len(words)
-    sentence_count = len(sentences)
-    avg_word_len = sum(len(word) for word in words) / word_count if word_count > 0 else 0
-    
-    return {
-        "Word Count": word_count,
-        "Sentence Count": sentence_count,
-        "Avg Word Length": round(avg_word_len, 1),
-        "Readability Score (ARI)": round(4.71 * (len(text)/word_count) + 0.5 * (word_count/sentence_count) - 21.43, 1) if word_count > 0 and sentence_count > 0 else 0
-    }
-
+# --- TEXT CLEANING ---
 def clean_ocr_text(text: str) -> str:
     """
     Cleans raw OCR text to reduce noise, fix spacing, and remove non-standard characters

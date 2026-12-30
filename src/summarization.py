@@ -1,10 +1,9 @@
-import re
-
 import streamlit as st
 from transformers import pipeline
 from src.config import DEMO_MODE
-from src.utils import clean_ocr_text
 from src.extraction import extract_information
+from src.text_layout import key_sentences, sentences
+from src.utils import clean_ocr_text
 
 
 @st.cache_resource
@@ -14,12 +13,6 @@ def _get_summarizer():
         model="sshleifer/distilbart-cnn-12-6",
         device=-1  # force CPU
     )
-
-def first_sentences(text: str, count: int = 3) -> str:
-    """The opening of a document, without needing a summarisation model."""
-    sentences = re.split(r"(?<=[.!?])\s+(?=[A-Z])", text)
-    return " ".join(sentences[:count])[:500].strip()
-
 
 def generate_summary(text: str, category: str = "general")->str:
     """
@@ -46,44 +39,37 @@ def generate_summary(text: str, category: str = "general")->str:
             if value:
                 parts.append(text_before + (value[0] if isinstance(value, list) else value))
         if len(parts) == 1:
-            return "Structured Summary: Invoice. No details could be read."
-        return f"Structured Summary: {' '.join(parts)}."
+            return "Invoice. No details could be read."
+        return f"{' '.join(parts)}."
 
     elif category == "resume":
         info = extract_information(text, "resume")
         name = f" of {info['Name']}" if info.get("Name") else ""
         email = f" (Contact: {info['Emails'][0]})" if info.get("Emails") else ""
-        return f"Structured Summary: Professional resume{name}{email}."
+        return f"Resume{name}{email}."
 
     elif category == "email":
         info = extract_information(text, "email")
-        subject = info.get("Subject", "No Subject")
-        sender = info.get("People/Names", ["Sender"])[0]
-        recipients = ", ".join(info.get("Organizations", []))
-        rec_str = f" involving {recipients}" if recipients else ""
-        return f"Structured Summary: Email message from {sender}{rec_str} regarding '{subject}'."
+        sender = f" from {info['From']}" if info.get("From") else ""
+        subject = f" about \"{info['Subject']}\"" if info.get("Subject") else ""
+        return f"Email{sender}{subject}."
 
     elif category == "form":
         info = extract_information(text, "form")
-        people = ", ".join(info.get("People/Names", []))
-        orgs = ", ".join(info.get("Organizations", []))
-        entity_str = f" containing details for {people or orgs}" if (people or orgs) else ""
-        return f"Structured Summary: Standard form document{entity_str}."
+        names = info.get("People/Names") or info.get("Organizations") or []
+        return f"Form mentioning {', '.join(names)}." if names else "Form. No names could be read."
 
-    # 3. Fallback to Deep Learning Model for Letters and News Articles
-    if len(words) < 40:
-        return f"Short Document Summary: {cleaned}"
-        
+    # 3. Letters and news articles
+    if len(sentences(text)) < 2 or not key_sentences(text):
+        return "The text is too short or too unclear to summarize. Try a larger or sharper image."
+
     if DEMO_MODE:
         # The summarisation model needs more memory than free hosting offers
-        return f"Opening lines: {first_sentences(cleaned)}"
+        return key_sentences(text)
 
-    summarizer = _get_summarizer()
-    # Limit input size to fit model context (take first ~3000 chars)
-    input_text = cleaned[:3000]
-
+    prose = " ".join(sentences(text))
     try:
-        summary_output = summarizer(input_text, max_length=130, min_length=30, do_sample=False)
+        summary_output = _get_summarizer()(prose[:3000], max_length=130, min_length=30, do_sample=False)
         return summary_output[0]['summary_text']
-    except Exception as e:
-        return f"Summary: {cleaned[:200]}..."
+    except Exception:
+        return key_sentences(text)

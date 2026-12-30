@@ -88,7 +88,7 @@ streamlit run app.py
 
 ### Running a public demo
 
-Set `DEMO_MODE=1` and `HF_MODEL_ID`. Each visitor then gets a private history that is never saved, and letters and news articles show their opening lines instead of an AI summary, because the summary model needs more memory than free hosting offers. `packages.txt` installs Tesseract on Streamlit Community Cloud.
+Set `DEMO_MODE=1` and `HF_MODEL_ID`. Each visitor then gets a private history that is never saved, and letters and news articles show their key sentences instead of an AI-written summary, because the summary model needs more memory than free hosting offers. `packages.txt` installs Tesseract on Streamlit Community Cloud.
 
 ## Training and evaluation
 

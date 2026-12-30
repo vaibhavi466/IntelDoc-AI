@@ -7,6 +7,7 @@ from PIL import Image
 from src.check_leakage import duplicate_groups
 from src.compare_models import pick_threshold
 from src.config import MAX_PDF_PAGES
+from src.inference import enlarge_small_page
 from src.utils import clean_ocr_text, load_pages
 
 
@@ -51,3 +52,8 @@ def test_duplicates_across_splits_are_found():
 def test_threshold_stays_zero_when_rules_do_not_help():
     texts = ["Dear sir, hello", "Dear sir, bye"]
     assert pick_threshold(texts, ["letter", "letter"], [("letter", 0.9), ("letter", 0.8)]) == 0.0
+
+
+def test_only_small_pictures_are_enlarged():
+    assert enlarge_small_page(Image.new("RGB", (422, 674))).size == (1266, 2022)
+    assert enlarge_small_page(Image.new("RGB", (754, 1000))).size == (754, 1000)

@@ -3,6 +3,7 @@ from functools import lru_cache
 
 import spacy
 
+from src.text_layout import paragraphs
 from src.utils import clean_ocr_text
 
 # The value must contain a digit, so "INVOICE No." is not read as a number
@@ -32,6 +33,14 @@ NOT_A_NAME = {"curriculum", "vitae", "resume", "engineer", "developer", "analyst
               "scientist", "consultant", "university", "college", "institute", "department", "summary", "profile",
               "biographical", "sketch", "personal", "data", "date", "place", "about", "the", "and", "dean",
               "corporation", "company", "associates", "inc", "inc."}
+# Shown by mail apps around a message
+MAIL_APP_WORDS = {"starred", "inbox", "snoozed", "sent", "drafts", "compose", "important", "unread", "purchases", "more"}
+SENDER = re.compile(r"((?:[A-Z][\w.&'-]*\s+){0,4})<\s*([\w.+-]+@[\w.-]+\.[A-Za-z]{2,})\s*>")
+ORG_WORD = re.compile(
+    r"\b(?:Inc|Corp|Corporation|Company|Ltd|Limited|LLC|LLP|GmbH|University|Institute|College|School|"
+    r"Laborator(?:y|ies)|Labs?|Associates|Industries|Group|Department|Council|Hospital|Bank|Foundation|"
+    r"Services|Solutions|Technologies|Library|Agency)\b", re.IGNORECASE)
+MONTH = r"(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*"
 # Table headings: a "name" containing one of these is a misread table row
 TABLE_WORDS = {"subtotal", "quantity", "qty", "description", "amount"}
 # Two to six words made of letters, with a company word at the end
@@ -91,7 +100,7 @@ def find_names(text: str, category: str) -> tuple[list, list]:
     if category in ("invoice", "form", "resume"):
         parts = [clean_ocr_text(line) for line in text.splitlines()]
     else:
-        parts = [clean_ocr_text(text)]
+        parts = [clean_ocr_text(block) for block in paragraphs(text)]
     ents = [ent for doc in get_nlp().pipe(p for p in parts if p) for ent in doc.ents]
     people = [ent.text.strip() for ent in ents if ent.label_ == "PERSON"]
     orgs = [ent.text.strip() for ent in ents if ent.label_ == "ORG"]
@@ -104,6 +113,46 @@ def is_valid_name(name: str) -> bool:
         return False
     words = re.findall(r"[a-z]+", name.lower())
     return not all(w in LABEL_WORDS for w in words) and not any(w in TABLE_WORDS for w in words)
+
+
+def is_person(name: str) -> bool:
+    """Two to four capitalised words. Single words are too often OCR noise."""
+    words = name.split()
+    return (2 <= len(words) <= 4 and all(re.fullmatch(r"[A-Z][A-Za-z.'-]*", w) for w in words)
+            and is_valid_name(name) and not NOT_A_NAME.intersection(name.lower().split()))
+
+
+def is_organisation(name: str, category: str) -> bool:
+    if not re.fullmatch(r"[A-Z][A-Za-z.,&' -]*", name) or not is_valid_name(name):
+        return False
+    if category in ("resume", "form", "invoice"):
+        return ORG_WORD.search(name) is not None  # short lines give spaCy too little context
+    return len(name.split()) >= 2
+
+
+def find_email_details(text: str) -> dict:
+    """Subject and sender, from email headers or from a screenshot of a mail app."""
+    details = {}
+    lines = [re.sub(r"\s+", " ", ln).strip() for ln in text.splitlines() if ln.strip()]
+    for line in lines:
+        header = re.match(r"\W*(subject|from)\s*:\s*(.+)", line, re.IGNORECASE)
+        if header:
+            details.setdefault(header.group(1).title(), header.group(2).strip())
+    for i, line in enumerate(lines):
+        sender = SENDER.search(line)
+        if not sender:
+            continue
+        name = " ".join(w for w in sender.group(1).split() if w.lower() not in MAIL_APP_WORDS)
+        details.setdefault("From", f"{name} ({sender.group(2)})" if name else sender.group(2))
+        above = [ln for ln in lines[max(0, i - 3):i] if len(ln.split()) >= 3]
+        if "Subject" not in details and above:
+            # Mail apps show the subject above the sender, next to an "Inbox x" label
+            subject = re.split(r"[\s_]+inbox\s*[x×]", above[-1], flags=re.IGNORECASE)[0]
+            subject = re.sub(r"^\W*[A-Za-z]*\W*\d+\s+", "", subject).strip(" _")
+            if len(subject.split()) >= 2:
+                details["Subject"] = subject
+        break
+    return details
 
 
 def find_vendor(text: str) -> str | None:
@@ -121,9 +170,7 @@ def find_candidate(text: str) -> str | None:
     """The person a resume is about: one of the first lines, if it looks like a name."""
     lines = [clean_ocr_text(line) for line in text.splitlines()]
     for line in [ln for ln in lines if ln][:3]:
-        words = line.split()
-        if (2 <= len(words) <= 4 and all(re.fullmatch(r"[A-Z][A-Za-z.'-]*", w) for w in words)
-                and is_valid_name(line) and not NOT_A_NAME.intersection(line.lower().split())):
+        if is_person(line):
             return line.title() if line.isupper() else line
     return None
 
@@ -142,8 +189,8 @@ def extract_information(text: str, category: str) -> dict:
     # 1. Find people and organisations
     cleaned_text = clean_ocr_text(text)
     raw_people, raw_orgs = find_names(text, category)
-    people = unique(p for p in raw_people if is_valid_name(p) and not re.search(r"\d", p))
-    orgs = unique(o for o in raw_orgs if is_valid_name(o))
+    people = unique(p for p in raw_people if is_person(p))
+    orgs = unique(o for o in raw_orgs if is_organisation(o, category))
 
     # If "Google" and "Google Inc." both exist, keep "Google Inc.", in document order
     def remove_substrings(names):
@@ -152,16 +199,18 @@ def extract_information(text: str, category: str) -> dict:
     people = remove_substrings(people)
     orgs = remove_substrings(orgs)
 
-    if people:
+    # On a resume, spaCy takes tools such as "LangChain" for people. The candidate is found below
+    if people and category != "resume":
         results["People/Names"] = people[:5]
     if orgs:
         results["Organizations"] = orgs[:5]
 
     # 3. Enhanced Date Extraction
-    # Match dd/mm/yyyy, dd.mm.yyyy, dd-mm-yyyy and Month dd, yyyy
+    # Match dd/mm/yyyy (or with . and -), Month dd, yyyy and dd Month yyyy
     date_patterns = [
         r"\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b",
-        r"\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* \d{1,2},? \d{4}\b"
+        rf"\b{MONTH}\.? \d{{1,2}},? \d{{4}}\b",
+        rf"\b\d{{1,2}}(?:st|nd|rd|th)? {MONTH},? \d{{4}}\b",
     ]
     dates = []
     for pattern in date_patterns:
@@ -205,12 +254,6 @@ def extract_information(text: str, category: str) -> dict:
             results["GitHub"] = git[0]
 
     elif category == "email":
-        subject = None
-        for line in text.split("\n"):
-            if line.strip().lower().startswith(("subject:", "re:", "fwd:")):
-                subject = line.strip()
-                break
-        if subject:
-            results["Subject"] = subject
+        results = {**find_email_details(text), **results}
 
     return results

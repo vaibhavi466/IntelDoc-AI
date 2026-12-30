@@ -14,11 +14,11 @@ from src.config import DEMO_MODE
 from src.inference import predict_document
 from src.extraction import extract_information
 from src.summarization import generate_summary
+from src.text_layout import text_metrics
 from src.utils import (
     init_db, 
     save_to_db, 
     get_db_history, 
-    calculate_text_metrics, 
     delete_db_entries, 
     load_pages
 )
@@ -185,12 +185,13 @@ if page == "Analysis Dashboard":
             # 1. Classification Banner
             st.subheader("1. Classification Result")
             if st.session_state['overridden']:
-                score_text = "Set by a rule, not by the model"
+                score_text = ("Recognised by its resume section headings" if st.session_state['label'] == "resume"
+                              else "Set by keyword rules")
             else:
                 score_text = f"Model confidence: {st.session_state['confidence']:.2%}"
             st.markdown(f"""
             <div style="background-color: #3730A3; padding: 15px; border-radius: 10px; border-left: 5px solid #818CF8;">
-                <h3 style="margin:0; color: white;">Category: {st.session_state['label'].upper()}</h3>
+                <h3 style="margin:0; color: white;">Category: {st.session_state['label'].replace('_', ' ').upper()}</h3>
                 <p style="margin:0; color: #C7D2FE;">{score_text}</p>
             </div>
             """, unsafe_allow_html=True)
@@ -199,14 +200,11 @@ if page == "Analysis Dashboard":
 
             # 2. Text Metrics
             st.subheader("2. Text Metrics")
-            metrics = calculate_text_metrics(st.session_state['text'])
+            metrics = text_metrics(st.session_state['text'], st.session_state['label'])
             if metrics:
-                c1, c2, c3, c4 = st.columns(4)
-                c1.metric("Word Count", metrics["Word Count"])
-                c2.metric("Sentences", metrics["Sentence Count"])
-                c3.metric("Avg Word Len", metrics["Avg Word Length"])
-                c4.metric("Readability", metrics["Readability Score (ARI)"])
-            
+                for column, (name, value) in zip(st.columns(len(metrics)), metrics.items()):
+                    column.metric(name, value)
+
             st.write("") 
             
             # Define Columns Correctly BEFORE using them
@@ -230,7 +228,7 @@ if page == "Analysis Dashboard":
 
             # 4. Summarization (Right)
             with col_right:
-                st.subheader("4. AI Summary")
+                st.subheader("4. Summary")
                 if 'summary' in st.session_state:
                     st.success(st.session_state['summary'])
                 else:
