@@ -60,7 +60,8 @@ The first version of this project scored 0.918 on 500 test documents. That datas
 ## Limitations
 
 - With 2,984 test documents, the 95% interval on accuracy is roughly 90% to 92%.
-- The training documents are mostly older scanned business papers, using six of the RVL-CDIP categories. Results on modern digital documents may differ.
+- The training documents are mostly older scanned business papers, using six of the RVL-CDIP categories. In a sample of 252 resumes with a readable year, half have none after 1982 and only 7 reach 2000.
+- Because of that, the model often calls modern resumes emails. In a small check, it did so for all 4 fictional modern resumes that have a contact line and section headings. The app corrects this with a narrow rule (`is_modern_resume` in `src/rules.py`). The rule is not part of the scores above, and did not change any of 1,196 validation and test documents it was checked on. The proper fix is to train on modern documents.
 - DistilBERT only sees the first 512 tokens, so later pages rarely affect the predicted type.
 - Entity extraction has not been measured on labelled data. It depends heavily on OCR quality, and the ₹ symbol is often lost.
 - The app has no login. Everyone using the same deployment shares one history unless demo mode is on.

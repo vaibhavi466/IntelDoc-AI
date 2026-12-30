@@ -72,3 +72,26 @@ def apply_rules(text: str, model_label: str, model_confidence: float,
     if label is None or label == model_label:
         return model_label, False
     return label, True
+
+
+# A resume section heading alone on its line, such as "WORK EXPERIENCE" or "Technical Skills:"
+RESUME_HEADING = re.compile(
+    r"^\W*(?:(?:work|professional|technical|relevant|academic|key|core)\s+)?"
+    r"(education|experience|employment|projects|skills|certifications?|achievements|"
+    r"internships?|publications|languages|awards|qualifications)\W*$", re.IGNORECASE)
+EMAIL_HEADER = re.compile(r"^\W*(?:from|to|sent|subject|cc)\s*:", re.IGNORECASE)
+
+
+def is_modern_resume(text: str, model_label: str) -> bool:
+    """
+    Catch resumes that the model calls emails. The training resumes are decades old,
+    so contact lines with email addresses and links look like emails to the model.
+    Needs two different section headings and no email header.
+    """
+    if model_label != "email":
+        return False
+    lines = text.splitlines()
+    if any(EMAIL_HEADER.match(line) for line in lines):
+        return False
+    headings = {m.group(1).lower() for m in map(RESUME_HEADING.match, lines) if m}
+    return len(headings) >= 2

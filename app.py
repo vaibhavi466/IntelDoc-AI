@@ -185,7 +185,7 @@ if page == "Analysis Dashboard":
             # 1. Classification Banner
             st.subheader("1. Classification Result")
             if st.session_state['overridden']:
-                score_text = "Set by keyword rules (the model was unsure)"
+                score_text = "Set by a rule, not by the model"
             else:
                 score_text = f"Model confidence: {st.session_state['confidence']:.2%}"
             st.markdown(f"""

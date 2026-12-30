@@ -13,7 +13,7 @@ import streamlit as st
 from transformers import AutoTokenizer, AutoModelForSequenceClassification
 
 from src.config import MODEL_DIR, HF_MODEL_ID, MAX_SEQ_LENGTH, RULE_THRESHOLD
-from src.rules import apply_rules
+from src.rules import apply_rules, is_modern_resume
 
 # Cross-platform Tesseract path configuration
 tesseract_path = os.getenv("TESSERACT_CMD")
@@ -65,5 +65,8 @@ def predict_document(pages: list) -> dict:
         return {"error": "No text found in document"}
 
     label, confidence = classify_text(text, tokenizer, model)
-    label, overridden = apply_rules(text, label, confidence, RULE_THRESHOLD)
+    if is_modern_resume(text, label):
+        label, overridden = "resume", True
+    else:
+        label, overridden = apply_rules(text, label, confidence, RULE_THRESHOLD)
     return {"label": label, "confidence": confidence, "text": text, "overridden": overridden}
