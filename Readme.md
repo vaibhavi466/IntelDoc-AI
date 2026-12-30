@@ -73,7 +73,6 @@ python -m venv .venv
 source .venv/bin/activate       # macOS / Linux
 
 pip install -r requirements.txt
-python -m spacy download en_core_web_sm
 ```
 
 The model weights are not stored in this repository. Train the model (below), or set `HF_MODEL_ID` to a copy hosted on Hugging Face. Then start the app:
@@ -81,6 +80,12 @@ The model weights are not stored in this repository. Train the model (below), or
 ```bash
 streamlit run app.py
 ```
+
+You can try it with [samples/sample_invoice.png](samples/sample_invoice.png), which is fictional.
+
+### Running a public demo
+
+Set `DEMO_MODE=1` and `HF_MODEL_ID`. Each visitor then gets a private history that is never saved, and letters and news articles show their opening lines instead of an AI summary, because the summary model needs more memory than free hosting offers. `packages.txt` installs Tesseract on Streamlit Community Cloud.
 
 ## Training and evaluation
 
@@ -111,4 +116,5 @@ Run the tests with `python -m pytest`.
 | [src/evaluate.py](src/evaluate.py) | Test metrics |
 | [src/compare_models.py](src/compare_models.py) | Baseline and rules comparison |
 | [src/check_leakage.py](src/check_leakage.py) | Duplicate check across splits |
+| [src/upload_model.py](src/upload_model.py) | Publishes the model on Hugging Face |
 | [experiments/](experiments) | Early prototypes, not used by the app |
