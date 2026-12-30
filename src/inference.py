@@ -4,11 +4,12 @@ inference.py - Document prediction pipeline for IntelDoc AI.
 Runs OCR on the page images of a document and classifies the text with the
 fine-tuned DistilBERT model.
 """
+import torch  # keep first: importing it later fails on Windows (WinError 1114)
+
 import os
 
 import pytesseract
 import streamlit as st
-import torch
 from transformers import AutoTokenizer, AutoModelForSequenceClassification
 
 from src.config import MODEL_DIR, HF_MODEL_ID, MAX_SEQ_LENGTH, RULE_THRESHOLD

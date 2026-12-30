@@ -7,6 +7,8 @@ validation split, so the test split is only used for the final numbers.
 
 Usage: python -m src.compare_models
 """
+import torch  # keep first: importing it later fails on Windows (WinError 1114)
+
 import json
 
 import pandas as pd
@@ -17,6 +19,7 @@ from sklearn.pipeline import make_pipeline
 from tqdm import tqdm
 
 from src.config import COMPARISON, DATA_CSV, ERRORS_CSV
+from src.inference import classify_text, load_model
 from src.rules import apply_rules, rule_label
 
 THRESHOLDS = [0.0, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.01]
@@ -42,9 +45,6 @@ def pick_threshold(texts, y_true, predictions) -> float:
 
 
 def main():
-    # Imported here so the helpers above can be tested without the model stack
-    from src.inference import classify_text, load_model
-
     df = pd.read_csv(DATA_CSV).dropna(subset=["text"])
     train, val, test = (df[df["split"] == s] for s in ("train", "val", "test"))
     print(f"train {len(train)} | val {len(val)} | test {len(test)}")

@@ -1,6 +1,6 @@
+import torch  # keep first: importing it later fails on Windows (WinError 1114)
 import json
 import os
-import torch
 import pandas as pd
 import seaborn as sns
 import matplotlib.pyplot as plt

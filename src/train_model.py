@@ -9,10 +9,10 @@ Pipeline:
   5. Save model weights to MODEL_DIR
 """
 
+import torch  # keep first: importing it later fails on Windows (WinError 1114)
 import os
 import mlflow
 import pandas as pd
-import torch
 import numpy as np
 
 from sklearn.metrics import accuracy_score, precision_recall_fscore_support
