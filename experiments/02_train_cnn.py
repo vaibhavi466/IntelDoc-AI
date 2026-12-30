@@ -1,19 +1,12 @@
 """
-EXPERIMENT — Baseline Model: Custom TextCNN (Superseded)
-=========================================================
-This script trains a simple 1D Convolutional Neural Network over
-Bag-of-Words text representations as a baseline classifier.
+EXPERIMENT - Early prototype: TextCNN (superseded)
 
-Results on 5-class document classification:
-  - TextCNN (this file): ~72% accuracy, ~0.70 Macro F1
+A small 1D convolutional network over word embeddings, trained on the EasyOCR
+text files from 01_data_prep.py. It was replaced by DistilBERT
+(src/train_model.py). No test results were kept for it. For a measured
+baseline, use src/compare_models.py.
 
-This was superseded by src/train_model.py which fine-tunes DistilBERT:
-  - DistilBERT (production): ~91% accuracy, ~0.89 Macro F1
-
-This file is kept to demonstrate the model iteration and improvement
-process — a key part of any real ML project.
-
-To run (standalone, does not affect main pipeline):
+To run (separate from the main pipeline):
     python experiments/02_train_cnn.py
 """
 import os
