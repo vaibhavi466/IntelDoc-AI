@@ -5,6 +5,8 @@
 # ── Core ML ─────────────────────────────────────────────────
 torch==2.2.0
 transformers==4.40.0
+accelerate==0.30.1
+huggingface_hub==0.23.4
 datasets==2.20.0
 scikit-learn==1.5.0
 
@@ -27,8 +29,12 @@ wordcloud==1.9.3
 # ── MLOps ───────────────────────────────────────────────────
 dvc==3.51.0
 mlflow==2.13.0
+setuptools<81  # mlflow still imports pkg_resources
 
 # ── Utilities ───────────────────────────────────────────────
 numpy==1.26.4
 tqdm==4.66.4
 python-dotenv==1.0.1
+
+# ── Tests ───────────────────────────────────────────────────
+pytest==8.2.2

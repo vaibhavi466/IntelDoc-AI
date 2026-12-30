@@ -1,6 +1,6 @@
 stages:
   data_preparation:
-    cmd: python src/create_dataset.py
+    cmd: python -m src.create_dataset
     deps:
       - data/raw
       - src/create_dataset.py
@@ -9,7 +9,7 @@ stages:
       - data/processed/documind_dataset.csv
 
   model_training:
-    cmd: python src/train_model.py
+    cmd: python -m src.train_model
     deps:
       - data/processed/documind_dataset.csv
       - src/train_model.py
@@ -17,7 +17,7 @@ stages:
       - models/documind_v1
 
   evaluation:
-    cmd: python src/evaluate.py
+    cmd: python -m src.evaluate
     deps:
       - models/documind_v1
       - data/processed/documind_dataset.csv
