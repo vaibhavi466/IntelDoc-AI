@@ -1,6 +1,7 @@
 import pytest
 
-from src.extraction import extract_information, find_invoice_number, find_phones, find_total
+from src.extraction import (extract_information, find_invoice_number, find_phones, find_total,
+                            find_vendor, is_valid_name)
 
 
 @pytest.mark.parametrize("text, expected", [
@@ -44,3 +45,30 @@ def test_full_invoice():
 
 def test_empty_text():
     assert extract_information("  ", "invoice") == {}
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("Northwind Paper Supplies INVOICE\n14 Sample Street", "Northwind Paper Supplies"),
+    ("INVOICE\nThe American Tobacco Company\nNew York", "The American Tobacco Company"),
+    ("q estes co\n123", None),
+    ("Bill To:\nMaple Grove Library", None),
+])
+def test_vendor(text, expected):
+    assert find_vendor(text) == expected
+
+
+@pytest.mark.parametrize("name, valid", [
+    ("Bill", False), ("Bill Smith", True), ("Subtotal", False),
+    ("Exampleville Description Quantity Unit", False), ("Total Due", False), ("12/05", False),
+])
+def test_field_labels_are_not_names(name, valid):
+    assert is_valid_name(name) is valid
+
+
+def test_table_headings_stay_out_of_invoice_names():
+    text = ("Northwind Paper Supplies INVOICE\nInvoice No. NP-20417\nBill To:\nMaple Grove Library\n"
+            "220 Demo Avenue, Exampleville\nDescription Quantity Unit Price Amount\nSubtotal 423.50\nTotal Due $457.38")
+    info = extract_information(text, "invoice")
+    assert info["Vendor"] == "Northwind Paper Supplies"
+    assert "Bill" not in info.get("People/Names", [])
+    assert not any("Quantity" in org for org in info.get("Organizations", []))

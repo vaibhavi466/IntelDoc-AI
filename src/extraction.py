@@ -17,6 +17,23 @@ INDIAN_MOBILE = re.compile(r"(?<!\d)(?:\+91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}(?!\d)")
 PHONE = re.compile(r"(?<!\d)(?:\+?\d{1,3}[\s\-.]?)?\(?\d{3}\)?[\s\-.]?\d{3}[\s\-.]?\d{4}(?!\d)")
 
 
+# Words that are never part of a name when they are all it consists of
+LABEL_WORDS = set("""
+    invoice bill to from ship sold date due no number phone tel fax email address page total
+    tax terms order po customer client name subject re cc sent attn screenshot click search
+    image menu button user profile monday tuesday wednesday thursday friday saturday sunday
+    january february march april may june july august september october november december
+""".split())
+# Table headings: a "name" containing one of these is a misread table row
+TABLE_WORDS = {"subtotal", "quantity", "qty", "description", "amount"}
+# Two to six words made of letters, with a company word at the end
+COMPANY_NAME = re.compile(
+    r"(?:[A-Z][A-Za-z.'&-]*,? ){1,5}"
+    r"(?:Inc|Incorporated|Corp|Corporation|Co|Company|Ltd|Limited|LLC|LLP|Pvt|GmbH|Supplies|Services|"
+    r"Associates|Industries|Group|Laboratories|Press|Agency|Store|Stores|Solutions|Technologies)\.?",
+    re.IGNORECASE)
+
+
 @lru_cache(maxsize=1)
 def get_nlp():
     try:
@@ -58,6 +75,40 @@ def find_phones(text: str) -> list:
     return unique(found + [m.group().strip() for m in PHONE.finditer(rest)])
 
 
+def find_names(text: str, category: str) -> tuple[list, list]:
+    """
+    People and organisations found by spaCy. Invoices, forms and resumes are read
+    line by line, because joining the lines mixes table headings into the names.
+    """
+    if category in ("invoice", "form", "resume"):
+        parts = [clean_ocr_text(line) for line in text.splitlines()]
+    else:
+        parts = [clean_ocr_text(text)]
+    ents = [ent for doc in get_nlp().pipe(p for p in parts if p) for ent in doc.ents]
+    people = [ent.text.strip() for ent in ents if ent.label_ == "PERSON"]
+    orgs = [ent.text.strip() for ent in ents if ent.label_ == "ORG"]
+    return people, orgs
+
+
+def is_valid_name(name: str) -> bool:
+    """Filter out OCR noise and field labels that spaCy mistakes for names."""
+    if not 3 <= len(name) <= 40 or not re.search(r"[A-Za-z]{2}", name):
+        return False
+    words = re.findall(r"[a-z]+", name.lower())
+    return not all(w in LABEL_WORDS for w in words) and not any(w in TABLE_WORDS for w in words)
+
+
+def find_vendor(text: str) -> str | None:
+    """The sender of an invoice, if one of the first lines looks like a company name."""
+    lines = [clean_ocr_text(line) for line in text.splitlines()]
+    for line in [ln for ln in lines if ln][:3]:
+        name = re.sub(r"\b(?:tax\s+)?invoice\b", " ", line, flags=re.IGNORECASE)
+        name = re.sub(r"\s+", " ", name).strip(" .,:-#&")
+        if name[:1].isupper() and COMPANY_NAME.fullmatch(name) and is_valid_name(name):
+            return name
+    return None
+
+
 def extract_information(text: str, category: str) -> dict:
     """
     Extracts important information from document text based on predicted category.
@@ -69,35 +120,11 @@ def extract_information(text: str, category: str) -> dict:
     if not text or not text.strip():
         return results
 
-    # 1. Clean the text for NER
+    # 1. Find people and organisations
     cleaned_text = clean_ocr_text(text)
-    doc = get_nlp()(cleaned_text)
-
-    # 2. Extract and filter NER entities
-    raw_people = [ent.text.strip() for ent in doc.ents if ent.label_ == "PERSON"]
-    raw_orgs = [ent.text.strip() for ent in doc.ents if ent.label_ == "ORG"]
-
-    # Filter function to remove OCR noise
-    def is_valid_entity(ent_text):
-        if len(ent_text) < 3 or len(ent_text) > 40:
-            return False
-        # Remove entities that are just numbers/dates/punctuation
-        if re.match(r'^[0-9\s.,\-\/#():]+$', ent_text):
-            return False
-        # Filter out common OCR noise / generic UI words
-        noise_words = {
-            'screenshot', 'click', 'search', 'page', 'image', 'menu', 'button', 
-            'user', 'profile', 'friday', 'monday', 'tuesday', 'wednesday', 
-            'thursday', 'saturday', 'sunday', 'january', 'february', 'march', 
-            'april', 'may', 'june', 'july', 'august', 'september', 'october', 
-            'november', 'december'
-        }
-        if ent_text.lower() in noise_words:
-            return False
-        return True
-
-    people = unique(p for p in raw_people if is_valid_entity(p))
-    orgs = unique(o for o in raw_orgs if is_valid_entity(o))
+    raw_people, raw_orgs = find_names(text, category)
+    people = unique(p for p in raw_people if is_valid_name(p) and not re.search(r"\d", p))
+    orgs = unique(o for o in raw_orgs if is_valid_name(o))
 
     # Deduplicate substrings: if "Google" and "Google Inc." both exist, keep "Google Inc."
     def remove_substrings(ent_list):
@@ -141,6 +168,9 @@ def extract_information(text: str, category: str) -> dict:
 
     # 6. Category-specific extraction details
     if category == "invoice":
+        vendor = find_vendor(text)
+        if vendor:
+            results["Vendor"] = vendor
         inv_no = find_invoice_number(text)
         if inv_no:
             results["Invoice No."] = inv_no

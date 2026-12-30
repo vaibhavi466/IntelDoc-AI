@@ -30,11 +30,15 @@ def generate_summary(text: str, category: str = "general")->str:
     # 2. Category-Aware Smart Summarization
     if category == "invoice":
         info = extract_information(text, "invoice")
-        vendor = info.get("Organizations", ["Unknown Vendor"])[0]
-        inv_no = info.get("Invoice No.", "Unknown No.")
-        amount = info.get("Total Amount", "Unknown Amount")
-        date_str = info.get("Dates", ["Unknown Date"])[0]
-        return f"Structured Summary: Invoice #{inv_no} from {vendor} dated {date_str} for a total of {amount}."
+        parts = ["Invoice"]
+        for text_before, field in (("#", "Invoice No."), ("from ", "Vendor"),
+                                   ("dated ", "Dates"), ("for a total of ", "Total Amount")):
+            value = info.get(field)
+            if value:
+                parts.append(text_before + (value[0] if isinstance(value, list) else value))
+        if len(parts) == 1:
+            return "Structured Summary: Invoice. No details could be read."
+        return f"Structured Summary: {' '.join(parts)}."
 
     elif category == "resume":
         info = extract_information(text, "resume")
