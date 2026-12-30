@@ -124,7 +124,7 @@ def clean_ocr_text(text: str) -> str:
     # Replace newlines/tabs with spaces
     cleaned = text.replace('\n', ' ').replace('\t', ' ')
     # Remove nonsense sequences of special characters, keeping basic punctuation, letters, numbers, currency symbols
-    cleaned = re.sub(r'[^a-zA-Z0-9\s.,@#$%\-\/()&:]', ' ', cleaned)
+    cleaned = re.sub(r"[^a-zA-Z0-9\s.,@#$₹€£%+_'\-\/()&:]", ' ', cleaned)
     # Remove any extra space
     cleaned = re.sub(r'\s+', ' ', cleaned)
     return cleaned.strip()

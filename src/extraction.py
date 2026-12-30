@@ -1,15 +1,61 @@
 import re
+from functools import lru_cache
+
 import spacy
+
 from src.utils import clean_ocr_text
 
-# Load the NLP model once as a global variable.
-try:
-    nlp = spacy.load("en_core_web_sm")
-except OSError:
-    print("SpaCy model not found. Downloading it now...")
-    from spacy.cli import download
-    download("en_core_web_sm")
-    nlp = spacy.load("en_core_web_sm")
+# The value must contain a digit, so "INVOICE No." is not read as a number
+INVOICE_NO = re.compile(
+    r"\b(?:invoice|inv|bill)\b\s*(?:no\b\.?|number\b|#)?\s*[:#]?\s*"
+    r"((?=[A-Z0-9-]*\d)[A-Z0-9][A-Z0-9-]{2,})", re.IGNORECASE)
+MONEY = re.compile(r"(₹|\$|€|£|Rs\.?|INR)\s*([\d,]+\.\d{2})", re.IGNORECASE)
+# Fallback when OCR loses the currency symbol
+LABELLED_AMOUNT = re.compile(
+    r"(?:total|due|amount|payment|balance)\s*[:\-\s]*([\d,]+\.\d{2})", re.IGNORECASE)
+INDIAN_MOBILE = re.compile(r"(?<!\d)(?:\+91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}(?!\d)")
+PHONE = re.compile(r"(?<!\d)(?:\+?\d{1,3}[\s\-.]?)?\(?\d{3}\)?[\s\-.]?\d{3}[\s\-.]?\d{4}(?!\d)")
+
+
+@lru_cache(maxsize=1)
+def get_nlp():
+    try:
+        return spacy.load("en_core_web_sm")
+    except OSError as e:
+        raise RuntimeError("Run: python -m spacy download en_core_web_sm") from e
+
+
+def unique(items) -> list:
+    """Remove duplicates but keep the order they appear in the document."""
+    return list(dict.fromkeys(items))
+
+
+def find_invoice_number(text: str) -> str | None:
+    match = INVOICE_NO.search(text)
+    return match.group(1) if match else None
+
+
+def find_total(text: str) -> str | None:
+    """Largest amount in the document, shown with the currency it was written in."""
+    amounts = MONEY.findall(text) or [("", a) for a in LABELLED_AMOUNT.findall(text)]
+    parsed = []
+    for symbol, amount in amounts:
+        try:
+            parsed.append((float(amount.replace(",", "")), symbol))
+        except ValueError:
+            continue
+    if not parsed:
+        return None
+    value, symbol = max(parsed, key=lambda p: p[0])
+    if symbol.lower().rstrip(".") in ("rs", "inr"):
+        symbol = "₹"
+    return f"{symbol}{value:,.2f}"
+
+
+def find_phones(text: str) -> list:
+    found = [m.group().strip() for m in INDIAN_MOBILE.finditer(text)]
+    rest = INDIAN_MOBILE.sub(" ", text)
+    return unique(found + [m.group().strip() for m in PHONE.finditer(rest)])
 
 
 def extract_information(text: str, category: str) -> dict:
@@ -25,7 +71,7 @@ def extract_information(text: str, category: str) -> dict:
 
     # 1. Clean the text for NER
     cleaned_text = clean_ocr_text(text)
-    doc = nlp(cleaned_text)
+    doc = get_nlp()(cleaned_text)
 
     # 2. Extract and filter NER entities
     raw_people = [ent.text.strip() for ent in doc.ents if ent.label_ == "PERSON"]
@@ -50,8 +96,8 @@ def extract_information(text: str, category: str) -> dict:
             return False
         return True
 
-    people = list(set(p for p in raw_people if is_valid_entity(p)))
-    orgs = list(set(o for o in raw_orgs if is_valid_entity(o)))
+    people = unique(p for p in raw_people if is_valid_entity(p))
+    orgs = unique(o for o in raw_orgs if is_valid_entity(o))
 
     # Deduplicate substrings: if "Google" and "Google Inc." both exist, keep "Google Inc."
     def remove_substrings(ent_list):
@@ -79,41 +125,28 @@ def extract_information(text: str, category: str) -> dict:
     dates = []
     for pattern in date_patterns:
         dates.extend(re.findall(pattern, text, re.IGNORECASE))
-    dates = list(set(dates))
+    dates = unique(dates)
     if dates:
         results["Dates"] = dates[:3]
 
     # 4. Email Extraction
     emails = re.findall(r"[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}", cleaned_text)
     if emails:
-        results["Emails"] = list(set(emails))[:3]
+        results["Emails"] = unique(emails)[:3]
 
     # 5. Phone Extraction
-    phone_pattern = r"\b(?:\+?\d{1,3}[\s\-.]?)?\(?\d{3}\)?[\s\-.]?\d{3}[\s\-.]?\d{4}\b"
-    phones = re.findall(phone_pattern, cleaned_text)
+    phones = find_phones(cleaned_text)
     if phones:
-        results["Phones"] = list(set(phones))[:2]
+        results["Phones"] = phones[:2]
 
     # 6. Category-specific extraction details
     if category == "invoice":
-        # Look for invoice numbers
-        inv_no = re.findall(r"(?:invoice|inv|bill|invoice\s*#|inv\s*#|no\.)[#:\s]*([A-Z0-9\-]{4,})", text, re.IGNORECASE)
+        inv_no = find_invoice_number(text)
         if inv_no:
-            results["Invoice No."] = inv_no[0]
-        
-        # Look for amounts: $X,XXX.XX or €X,XXX.XX or just XXX.XX near total/amount keywords
-        amounts = re.findall(r"[\$\u20AC\u00A3]\s*([0-9,]+\.[0-9]{2})", text)
-        if not amounts:
-            # If no currency symbol, look for numbers near "total", "amount", "due", "payment"
-            matches = re.finditer(r"(?:total|due|amount|payment|subtotal|balance)\s*[:\-\s]*([0-9,]+\.[0-9]{2})", text, re.IGNORECASE)
-            amounts = [m.group(1) for m in matches]
-        
-        if amounts:
-            try:
-                floats = [float(amount.replace(",", "")) for amount in amounts]
-                results["Total Amount"] = f"${max(floats):,.2f}"
-            except (ValueError, TypeError):
-                pass
+            results["Invoice No."] = inv_no
+        total = find_total(text)
+        if total:
+            results["Total Amount"] = total
 
     elif category == "resume":
         linkedin = re.findall(r"linkedin\.com/in/[\w\-]+", text, re.IGNORECASE)
