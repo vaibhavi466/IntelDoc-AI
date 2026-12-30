@@ -10,6 +10,7 @@ import pandas as pd
 import json
 
 # Import our custom modules
+from src.config import DEMO_MODE
 from src.inference import predict_document
 from src.extraction import extract_information
 from src.summarization import generate_summary
@@ -252,7 +253,10 @@ if page == "Analysis Dashboard":
 
 elif page == "History Log":
     st.title("Database History")
-    st.write("Manage your archived document logs below.")
+    if DEMO_MODE:
+        st.write("Only you can see this list. It disappears when you close or refresh the page.")
+    else:
+        st.write("Manage your archived document logs below.")
     
     df_history = get_db_history()
     

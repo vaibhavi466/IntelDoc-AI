@@ -6,9 +6,10 @@ import sqlite3
 
 import fitz
 import pandas as pd
+import streamlit as st
 from PIL import Image
 
-from src.config import DB_PATH, MAX_PDF_PAGES
+from src.config import DB_PATH, DEMO_MODE, MAX_PDF_PAGES
 
 DB_NAME = str(DB_PATH)
 
@@ -30,29 +31,43 @@ def load_pages(file_bytes: bytes, extension: str) -> tuple[list, int]:
     return pages, total
 
 # --- DATABASE FUNCTIONS ---
+CREATE_TABLE = """CREATE TABLE IF NOT EXISTS documents
+   (id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    upload_date    TIMESTAMP,
+    filename       TEXT,
+    file_blob      BLOB,
+    file_type      TEXT,
+    category       TEXT,
+    confidence     REAL,
+    extracted_text TEXT,
+    summary        TEXT)"""
+
+
+def connect() -> sqlite3.Connection:
+    """The shared database file, or in demo mode a private in-memory one per visitor."""
+    if not DEMO_MODE:
+        return sqlite3.connect(DB_NAME)
+    if "history_db" not in st.session_state:
+        # Streamlit can rerun a session on another thread
+        conn = sqlite3.connect(":memory:", check_same_thread=False)
+        conn.execute(CREATE_TABLE)
+        st.session_state["history_db"] = conn
+    return st.session_state["history_db"]
+
+
 def init_db() -> None:
-    """Initialize the SQLite database. Creates the documents table if it does not exist."""
-    os.makedirs(os.path.dirname(DB_NAME), exist_ok=True)
-    with sqlite3.connect(DB_NAME) as conn:
-        conn.execute(
-            """CREATE TABLE IF NOT EXISTS documents
-               (id             INTEGER PRIMARY KEY AUTOINCREMENT,
-                upload_date    TIMESTAMP,
-                filename       TEXT,
-                file_blob      BLOB,
-                file_type      TEXT,
-                category       TEXT,
-                confidence     REAL,
-                extracted_text TEXT,
-                summary        TEXT)"""
-        )
+    """Create the documents table if it does not exist."""
+    if not DEMO_MODE:
+        os.makedirs(os.path.dirname(DB_NAME), exist_ok=True)
+    with connect() as conn:
+        conn.execute(CREATE_TABLE)
 
 def save_to_db(uploaded_file, category: str, confidence: float, text: str, summary: str) -> str:
     """Save a processed document record to the database."""
     try:
         uploaded_file.seek(0)
-        file_bytes = uploaded_file.read()
-        with sqlite3.connect(DB_NAME) as conn:
+        file_bytes = None if DEMO_MODE else uploaded_file.read()
+        with connect() as conn:
             conn.execute(
                 """INSERT INTO documents
                    (upload_date, filename, file_blob, file_type, category, confidence, extracted_text, summary)
@@ -60,13 +75,13 @@ def save_to_db(uploaded_file, category: str, confidence: float, text: str, summa
                 (datetime.datetime.now(), uploaded_file.name, file_bytes,
                  uploaded_file.type, category, confidence, text, summary)
             )
-        return "Document saved to Database!"
+        return "Added to your history for this visit" if DEMO_MODE else "Document saved to Database!"
     except Exception as e:
         return f"DB Error: {e}"
 
 def get_db_history() -> pd.DataFrame:
     """Return the full document history ordered by most recent first."""
-    with sqlite3.connect(DB_NAME) as conn:
+    with connect() as conn:
         return pd.read_sql_query(
             "SELECT id, upload_date, filename, category, confidence, summary "
             "FROM documents ORDER BY upload_date DESC",
@@ -80,7 +95,7 @@ def delete_db_entries(ids_to_delete: list) -> bool:
         return False
     try:
         placeholders = ",".join(["?"] * len(ids_to_delete))
-        with sqlite3.connect(DB_NAME) as conn:
+        with connect() as conn:
             conn.execute(
                 f"DELETE FROM documents WHERE id IN ({placeholders})",
                 ids_to_delete

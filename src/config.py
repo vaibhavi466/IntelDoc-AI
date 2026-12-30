@@ -16,6 +16,10 @@ ERRORS_CSV       = ROOT / "models" / "test_errors.csv"
 # Hugging Face model id (e.g. "username/model-name"), used when MODEL_DIR is missing
 HF_MODEL_ID = os.getenv("HF_MODEL_ID", "")
 
+# Set DEMO_MODE=1 for a public demo: each visitor gets a private history that is
+# kept in memory only and disappears when they leave. Uploaded files are not stored.
+DEMO_MODE = os.getenv("DEMO_MODE", "0") == "1"
+
 # Model config
 BASE_MODEL_NAME = "distilbert-base-uncased"
 MAX_SEQ_LENGTH  = 512
