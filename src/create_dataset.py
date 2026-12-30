@@ -1,83 +1,108 @@
+"""
+create_dataset.py - OCR every image in data/raw into one CSV.
+
+Expects data/raw/<train|val|test>/<class>/<image>. Images already in the CSV
+are skipped and progress is saved as it goes, so it is safe to stop and rerun.
+
+Usage:
+    python -m src.create_dataset                  # everything
+    python -m src.create_dataset --per-class 500  # at most 500 images per class and split
+"""
+import argparse
 import os
+from concurrent.futures import ThreadPoolExecutor
+
 import pandas as pd
+import pytesseract
+from tqdm import tqdm
 
+from src.check_leakage import normalise
+from src.config import DATA_CSV, DATA_RAW_DIR
 from src.ocr_engine import extract_text
-from src.config import DATA_RAW_DIR, DATA_CSV
 
-# Define where our data lives
-DATA_DIR    = str(DATA_RAW_DIR)
-OUTPUT_FILE = str(DATA_CSV)
+SPLITS = ["train", "val", "test"]
+IMAGE_TYPES = (".png", ".jpg", ".jpeg", ".tif", ".tiff")
+COLUMNS = ["filename", "category", "split", "text"]
+SAVE_EVERY = 200
 
-def create_dataset():
-    """
-    Loops through train/val/test folders, reads images, 
-    extracts text, and saves to a CSV.
-    """
-    data = []
-    
-    # We will loop through 'train', 'val', and 'test'
-    splits = ['train', 'val', 'test']
-    
-    print(" Starting Dataset Creation... this might take a while!")
-    
-    for split in splits:
-        split_path = os.path.join(DATA_DIR, split)
-        
-        # Check if the split folder exists (e.g. data/raw/train)
-        if not os.path.exists(split_path):
-            print(f" Warning: {split_path} not found. Skipping.")
+
+def find_images(raw_dir, per_class=None) -> list:
+    """List (split, category, filename) for the images on disk, in a fixed order."""
+    found = []
+    for split in SPLITS:
+        split_dir = os.path.join(raw_dir, split)
+        if not os.path.isdir(split_dir):
+            print(f"Warning: {split_dir} not found, skipping")
             continue
-            
-        # Loop through categories (invoice, email, etc.)
-        categories = os.listdir(split_path)
-        
-        for category in categories:
-            category_path = os.path.join(split_path, category)
-            
-            # Skip if it's a file, we only want folders
-            if not os.path.isdir(category_path):
+        for category in sorted(os.listdir(split_dir)):
+            folder = os.path.join(split_dir, category)
+            if not os.path.isdir(folder):
                 continue
-                
-            print(f"Processing {split} / {category} ...")
-            
-            # Get all images in this category
-            images = os.listdir(category_path)
-            
-            images_to_process = images
-            images_to_process = [i for i in images_to_process if i.lower().endswith(('.png', '.jpg', '.jpeg', '.tif', '.tiff'))]
-            
-            for img_name in images_to_process:
-                img_path = os.path.join(category_path, img_name)
-                
-                # 1. Run OCR
-                extracted_text = extract_text(img_path)
-                
-                # 2. Add to list if text was found
-                if extracted_text:
-                    data.append({
-                        "filename": img_name,
-                        "category": category,
-                        "split": split,
-                        "text": extracted_text.strip() # Remove extra spaces
-                    })
-    
-    # 3. Save to CSV
-    print(f" Processing complete! Found {len(data)} documents.")
-    
-    if len(data) > 0:
-        df = pd.DataFrame(data)
-        
-        # Ensure the output directory exists
-        os.makedirs(os.path.dirname(OUTPUT_FILE), exist_ok=True)
-        
-        df.to_csv(OUTPUT_FILE, index=False)
-        print(f"Dataset saved to: {OUTPUT_FILE}")
-        
-        # Show a sneak peek
-        print("\n--- First 5 Rows ---")
-        print(df.head())
-    else:
-        print(" No data extracted. Check your paths.")
+            images = sorted(f for f in os.listdir(folder) if f.lower().endswith(IMAGE_TYPES))
+            found += [(split, category, name) for name in images[:per_class]]
+    return found
+
+
+def drop_duplicates(df: pd.DataFrame) -> pd.DataFrame:
+    """Keep one copy of each text. Test copies win over val, and val over train."""
+    order = df["split"].map({"test": 0, "val": 1, "train": 2})
+    keys = df["text"].map(normalise)
+    keep = df.assign(order=order, key=keys).sort_values("order", kind="stable")
+    keep = keep[(keep["key"] == "") | ~keep.duplicated("key")]
+    return df.loc[sorted(keep.index)].reset_index(drop=True)
+
+
+def save(rows, path):
+    """Write to a temporary file first, so stopping midway cannot damage the CSV."""
+    tmp = f"{path}.tmp"
+    pd.DataFrame(rows, columns=COLUMNS).to_csv(tmp, index=False)
+    os.replace(tmp, path)
+
+
+def create_dataset(raw_dir, output, per_class=None, workers=None):
+    os.makedirs(os.path.dirname(output), exist_ok=True)
+    partial = f"{output}.partial"
+    rows, done = [], set()
+    source = partial if os.path.exists(partial) else output
+    if os.path.exists(source):
+        rows = pd.read_csv(source, keep_default_na=False)[COLUMNS].to_dict("records")
+        done = {(r["split"], r["category"], r["filename"]) for r in rows}
+
+    todo = [item for item in find_images(raw_dir, per_class) if item not in done]
+    print(f"{len(done)} images already done, {len(todo)} to go")
+
+    def read(item):
+        split, category, name = item
+        text = extract_text(os.path.join(raw_dir, split, category, name)).strip()
+        return {"filename": name, "category": category, "split": split, "text": text}
+
+    # Tesseract runs as its own process, so threads are enough here
+    with ThreadPoolExecutor(workers) as pool:
+        for i, row in enumerate(tqdm(pool.map(read, todo), total=len(todo)), start=1):
+            rows.append(row)
+            if i % SAVE_EVERY == 0:
+                save(rows, partial)
+    save(rows, partial)
+
+    df = pd.DataFrame(rows, columns=COLUMNS)
+    with_text = df[df["text"] != ""].reset_index(drop=True)
+    final = drop_duplicates(with_text)
+    save(final, output)
+    print(f"{len(df)} images | {len(df) - len(with_text)} without text | "
+          f"{len(with_text) - len(final)} duplicates removed | {len(final)} saved to {output}")
+    print(pd.crosstab(final["category"], final["split"]))
+    return final
+
 
 if __name__ == "__main__":
-    create_dataset()
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[1])
+    parser.add_argument("--per-class", type=int, help="limit images per class and split")
+    parser.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 1))
+    args = parser.parse_args()
+    try:
+        pytesseract.get_tesseract_version()
+    except pytesseract.TesseractNotFoundError:
+        raise SystemExit("Tesseract not found. Install it or set TESSERACT_CMD (see Readme).")
+    # One Tesseract thread per image is faster when many images run at once
+    os.environ.setdefault("OMP_THREAD_LIMIT", "1")
+    create_dataset(str(DATA_RAW_DIR), str(DATA_CSV), args.per_class, args.workers)
