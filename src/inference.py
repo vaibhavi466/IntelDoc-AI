@@ -39,7 +39,7 @@ def load_model():
 
 def classify_text(text: str, tokenizer, model) -> tuple[str, float]:
     """Return the model's label and its softmax probability."""
-    inputs = tokenizer(text, return_tensors="pt", truncation=True, max_length=MAX_SEQ_LENGTH)
+    inputs = tokenizer(text, return_tensors="pt", truncation=True, max_length=MAX_SEQ_LENGTH).to(model.device)
     with torch.no_grad():
         probs = torch.softmax(model(**inputs).logits, dim=-1)
     confidence, idx = torch.max(probs, dim=-1)

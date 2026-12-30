@@ -85,7 +85,7 @@ def main():
     tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME)   # The tokenizer converts text into tokens (numbers)
     
     def preprocess_function(examples):
-        return tokenizer(examples["text"], truncation=True, padding="max_length", max_length=MAX_SEQ_LENGTH)
+        return tokenizer(examples["text"], truncation=True, max_length=MAX_SEQ_LENGTH)  # padded per batch by the collator
 
     print("Tokenizing data...")
     tokenized_datasets = dataset.map(preprocess_function, batched=True) #Tokenize the full dataset
@@ -108,7 +108,9 @@ def main():
         weight_decay=0.01,
         evaluation_strategy="epoch",
         save_strategy="epoch",
+        save_total_limit=1,
         load_best_model_at_end=True,
+        fp16=torch.cuda.is_available(),
         metric_for_best_model="f1_weighted",
         report_to="mlflow",
     )

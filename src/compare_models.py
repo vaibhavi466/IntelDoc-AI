@@ -52,6 +52,7 @@ def main():
     tokenizer, model = load_model()
     if model is None:
         raise SystemExit("Model not found. Train it first or set HF_MODEL_ID.")
+    model.to("cuda" if torch.cuda.is_available() else "cpu")
 
     def predict(frame, name):
         return [classify_text(t, tokenizer, model) for t in tqdm(frame["text"], desc=name)]

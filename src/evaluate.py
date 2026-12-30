@@ -20,7 +20,8 @@ def evaluate():
     try:
         tokenizer = AutoTokenizer.from_pretrained(MODEL_PATH)
         model = AutoModelForSequenceClassification.from_pretrained(MODEL_PATH)
-        model.eval() # Set to evaluation mode
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+        model.to(device).eval()
     except (OSError, ValueError) as e:
         print(f"Model loading failed: {e}")
         return
@@ -57,7 +58,7 @@ def evaluate():
         true_label_id = label2id[row['category']]
         
         # Tokenize
-        inputs = tokenizer(text, return_tensors="pt", truncation=True, padding=True, max_length=512)
+        inputs = tokenizer(text, return_tensors="pt", truncation=True, max_length=512).to(device)
         
         # Predict
         with torch.no_grad():
