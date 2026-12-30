@@ -71,16 +71,13 @@ def main():
     # Map text categories to numbers in the dataframe
     df['label'] = df['category'].map(label2id)
     
-    # Convert to Hugging Face Dataset
-    dataset = Dataset.from_pandas(df)
-    
-    ####### Dataset Split: 80% Train, 20% Test
+    # Train on the train split, pick the best epoch on val. Test is only used in evaluate.py
     train_df = df[df['split'] == 'train'].reset_index(drop=True)
     val_df   = df[df['split'] == 'val'].reset_index(drop=True)
 
     dataset = DatasetDict({
         "train": Dataset.from_pandas(train_df),
-        "test":  Dataset.from_pandas(val_df)
+        "val":   Dataset.from_pandas(val_df)
     })
     
     # 2. Tokenization
@@ -121,14 +118,14 @@ def main():
         model=model,
         args=training_args,
         train_dataset=tokenized_datasets["train"],
-        eval_dataset=tokenized_datasets["test"],
+        eval_dataset=tokenized_datasets["val"],
         tokenizer=tokenizer,
         data_collator=DataCollatorWithPadding(tokenizer=tokenizer),
         compute_metrics=compute_metrics,
     )
 
     # 6. Train
-    with mlflow.start_run():                           # ← FIX: actual MLflow run
+    with mlflow.start_run():
         # Log all hyperparameters
         mlflow.log_params({
             "model_name":      BASE_MODEL_NAME,

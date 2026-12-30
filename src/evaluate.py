@@ -1,6 +1,5 @@
 import json
 import os
-from seaborn import cm
 import torch
 import pandas as pd
 import seaborn as sns
@@ -45,10 +44,6 @@ def evaluate():
     if len(test_df) == 0:
         print("Warning: No test documents found in evaluation dataset.")
         return
-        
-    # Optimization: Use a smaller sample for speed if dataset is huge
-    if len(test_df) > 500:
-        test_df = test_df.sample(500, random_state=42)
         
     print(f"Evaluating on {len(test_df)} test documents...")
 
