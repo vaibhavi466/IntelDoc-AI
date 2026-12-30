@@ -33,3 +33,16 @@ __pycache__/
 # OS artifacts
 .DS_Store
 Thumbs.db
+
+# Uploaded or extracted documents - may contain personal data
+data/archived_documents/
+data/processed_text/
+data/temp_upload.*
+data/history_log.csv
+
+# Local editor settings and throwaway scripts
+.vscode/
+scratch/
+
+# Contains text from the dataset
+models/test_errors.csv

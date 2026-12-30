@@ -50,7 +50,14 @@ def main():
             ".dvc",
             ".dvc/**/*",
             ".dvcignore",
-            "documind.db",
+            "data/archived_documents/**",
+            "data/temp_upload.*",
+            "data/history_log.csv",
+            "models/test_errors.csv",
+            "tests/**",
+            "scratch/**",
+            ".env",
+            "*.db",
             "deploy_to_hf.py"
         ]
     )

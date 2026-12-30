@@ -10,5 +10,10 @@ dvc.lock
 dvc.yaml
 .dvc
 .dvcignore
-documind.db
+data/archived_documents
+data/temp_upload.*
+data/history_log.csv
+tests
+scratch
+*.db
 deploy_to_hf.py
