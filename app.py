@@ -1,9 +1,9 @@
 # pyrefly: ignore [missing-import]
 import torch  # Must be imported first to avoid WinError 1114 DLL initialization conflict on Windows
 import streamlit as st
+import hashlib
 import os
 import matplotlib.pyplot as plt
-from PIL import Image
 # pyrefly: ignore [missing-import]
 from wordcloud import WordCloud
 import pandas as pd
@@ -19,7 +19,7 @@ from src.utils import (
     get_db_history, 
     calculate_text_metrics, 
     delete_db_entries, 
-    convert_pdf_to_image
+    load_pages
 )
 
 # Initialize the database immediately
@@ -120,41 +120,30 @@ if page == "Analysis Dashboard":
     uploaded_file = st.file_uploader(" Upload Document (PDF, JPG, PNG)", type=["jpg", "png", "jpeg", "tif", "pdf"])
 
     if uploaded_file is not None:
-        # Clear previous results when a new file is uploaded
-        if st.session_state.get('last_file') != uploaded_file.name:
-            for key in ['analyzed', 'label', 'confidence', 'text', 'summary']:
-                st.session_state.pop(key, None)
-            st.session_state['last_file'] = uploaded_file.name
-        st.markdown("---")
-        
-        # 1. SAVE THE FILE (Required for conversion)
-        if not os.path.exists("data"):
-            os.makedirs("data")
-            
+        file_bytes = uploaded_file.getvalue()
         file_ext = uploaded_file.name.split(".")[-1].lower()
-        temp_path = os.path.join("data", f"temp_upload.{file_ext}")
-        
-        with open(temp_path, "wb") as f:
-            f.write(uploaded_file.getbuffer())
-            
-        # 2. HANDLE PDF vs IMAGE
-        display_image_path = temp_path 
-        
-        if file_ext == "pdf":
-            with st.spinner("Converting PDF to Image for AI..."):
-                converted_path = convert_pdf_to_image(temp_path)
-                if converted_path:
-                    display_image_path = converted_path
-                else:
-                    st.error("Failed to convert PDF.")
-                    st.stop()
+
+        # Clear previous results when a different file is uploaded
+        file_id = hashlib.md5(file_bytes).hexdigest()
+        if st.session_state.get('last_file') != file_id:
+            for key in ['analyzed', 'label', 'confidence', 'overridden', 'text', 'summary']:
+                st.session_state.pop(key, None)
+            st.session_state['last_file'] = file_id
+        st.markdown("---")
+
+        try:
+            pages, total_pages = load_pages(file_bytes, file_ext)
+        except Exception as e:
+            st.error(f"Could not open this file: {e}")
+            st.stop()
+        if total_pages > len(pages):
+            st.warning(f"This PDF has {total_pages} pages. Only the first {len(pages)} are read.")
 
         # Layout: Image on Left, Actions on Right
         col1, col2 = st.columns([1, 2])
         
         with col1:
-            image = Image.open(display_image_path)
-            st.image(image, caption='Document Preview', use_column_width=True)
+            st.image(pages[0], caption=f'Page 1 of {total_pages}', use_column_width=True)
             
         with col2:
             st.subheader("Processing Options")
@@ -167,11 +156,11 @@ if page == "Analysis Dashboard":
         if analyze_btn:
             with st.spinner('Scanning & Processing...'):
                 
-                # Predict using the IMAGE path
-                label, confidence, extracted_text = predict_document(display_image_path)
-                if confidence == 0.0 and extracted_text == "":
-                    st.error(label)
+                result = predict_document(pages)
+                if "error" in result:
+                    st.error(result["error"])
                     st.stop()
+                label, confidence, extracted_text = result["label"], result["confidence"], result["text"]
                 
                 # Generate Summary
                 summary = generate_summary(extracted_text, label)
@@ -184,6 +173,7 @@ if page == "Analysis Dashboard":
                 st.session_state['analyzed'] = True
                 st.session_state['label'] = label
                 st.session_state['confidence'] = confidence
+                st.session_state['overridden'] = result["overridden"]
                 st.session_state['text'] = extracted_text
                 st.session_state['summary'] = summary 
 
@@ -193,10 +183,14 @@ if page == "Analysis Dashboard":
             
             # 1. Classification Banner
             st.subheader("1. Classification Result")
+            if st.session_state['overridden']:
+                score_text = "Set by keyword rules (the model was unsure)"
+            else:
+                score_text = f"Model confidence: {st.session_state['confidence']:.2%}"
             st.markdown(f"""
             <div style="background-color: #3730A3; padding: 15px; border-radius: 10px; border-left: 5px solid #818CF8;">
                 <h3 style="margin:0; color: white;">Category: {st.session_state['label'].upper()}</h3>
-                <p style="margin:0; color: #C7D2FE;">Confidence Score: {st.session_state['confidence']:.2%}</p>
+                <p style="margin:0; color: #C7D2FE;">{score_text}</p>
             </div>
             """, unsafe_allow_html=True)
             
@@ -574,6 +568,6 @@ elif page == "System Analytics":
             st.info("`class_report` not found in eval_metrics.json.")
 
     except FileNotFoundError:
-        st.warning("No evaluation metrics found. Run `python src/evaluate.py` to generate them.")
+        st.warning("No evaluation metrics found. Run `python -m src.evaluate` to generate them.")
     except json.JSONDecodeError:
         st.error("`models/eval_metrics.json` is malformed. Please regenerate it.")

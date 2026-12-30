@@ -1,41 +1,33 @@
-import sqlite3
 import datetime
-import pandas as pd
+import io
 import os
-import fitz  
 import re
-from src.config import DB_PATH
+import sqlite3
+
+import fitz
+import pandas as pd
+from PIL import Image
+
+from src.config import DB_PATH, MAX_PDF_PAGES
 
 DB_NAME = str(DB_PATH)
 
-#  PDF CONVERSION FUNCTION 
-def convert_pdf_to_image(pdf_path, output_folder="data"):
+# --- FILE LOADING ---
+def load_pages(file_bytes: bytes, extension: str) -> tuple[list, int]:
     """
-    Converts the first page of a PDF into a JPG image.
-    Returns the path to the new image.
+    Turn an uploaded image or PDF into page images, without writing to disk.
+    Returns (images, total pages in the file). Only MAX_PDF_PAGES are rendered.
     """
-    try:
-        # Open the PDF
-        doc = fitz.open(pdf_path)
-        
-        # Load the first page (index 0)
-        page = doc.load_page(0) 
-        
-        # Convert to image (pixmap)
-        pix = page.get_pixmap(dpi=150)
-        
-        # Define new image path
-        base_name = os.path.basename(pdf_path).replace(".pdf", ".jpg")
-        image_path = os.path.join(output_folder, base_name)
-        
-        # Save the image
-        pix.save(image_path)
-        
-        doc.close()
-        return image_path
-    except Exception as e:
-        print(f"Error converting PDF: {e}")
-        return None
+    if extension != "pdf":
+        return [Image.open(io.BytesIO(file_bytes)).convert("RGB")], 1
+
+    pages = []
+    with fitz.open(stream=file_bytes, filetype="pdf") as doc:
+        total = doc.page_count
+        for i in range(min(total, MAX_PDF_PAGES)):
+            pix = doc.load_page(i).get_pixmap(dpi=150)
+            pages.append(Image.frombytes("RGB", (pix.width, pix.height), pix.samples))
+    return pages, total
 
 # --- DATABASE FUNCTIONS ---
 def init_db() -> None:
@@ -128,5 +120,3 @@ def clean_ocr_text(text: str) -> str:
     # Remove any extra space
     cleaned = re.sub(r'\s+', ' ', cleaned)
     return cleaned.strip()
-
-
