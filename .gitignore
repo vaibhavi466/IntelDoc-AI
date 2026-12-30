@@ -46,3 +46,6 @@ scratch/
 
 # Contains text from the dataset
 models/test_errors.csv
+
+# Streamlit secrets
+.streamlit/secrets.toml

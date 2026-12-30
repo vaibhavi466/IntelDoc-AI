@@ -15,9 +15,8 @@ WORKDIR /app
 # Copy dependency files
 COPY requirements.txt .
 
-# Install dependencies and download the SpaCy model
-RUN pip install --no-cache-dir -r requirements.txt && \
-    python -m spacy download en_core_web_sm
+# Install dependencies (includes the spaCy model)
+RUN pip install --no-cache-dir -r requirements.txt
 
 # Copy the rest of the application code
 COPY . .

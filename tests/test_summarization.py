@@ -1,3 +1,6 @@
+import pytest
+
+from src import summarization
 from src.summarization import generate_summary
 
 FILLER = "\nPaper and boxes delivered to the library. Please pay within thirty days of this date. Thank you."
@@ -12,3 +15,10 @@ def test_invoice_summary_uses_vendor_and_total():
 def test_invoice_summary_leaves_out_missing_details():
     assert generate_summary("Total Due $10.00" + FILLER, "invoice") == (
         "Structured Summary: Invoice for a total of $10.00.")
+
+
+def test_demo_mode_shows_opening_lines_without_a_model(monkeypatch):
+    monkeypatch.setattr(summarization, "DEMO_MODE", True)
+    monkeypatch.setattr(summarization, "_get_summarizer", lambda: pytest.fail("model was loaded"))
+    text = "Dear Sir. The first point is this. The second is that. The third one is hidden. " + "More words follow. " * 20
+    assert generate_summary(text, "letter") == "Opening lines: Dear Sir. The first point is this. The second is that."

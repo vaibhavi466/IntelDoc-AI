@@ -39,7 +39,7 @@ def get_nlp():
     try:
         return spacy.load("en_core_web_sm")
     except OSError as e:
-        raise RuntimeError("Run: python -m spacy download en_core_web_sm") from e
+        raise RuntimeError("The spaCy model is missing. Run: pip install -r requirements.txt") from e
 
 
 def unique(items) -> list:

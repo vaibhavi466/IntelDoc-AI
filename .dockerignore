@@ -16,4 +16,3 @@ data/history_log.csv
 tests
 scratch
 *.db
-deploy_to_hf.py

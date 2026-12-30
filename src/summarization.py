@@ -1,5 +1,8 @@
+import re
+
 import streamlit as st
 from transformers import pipeline
+from src.config import DEMO_MODE
 from src.utils import clean_ocr_text
 from src.extraction import extract_information
 
@@ -11,6 +14,12 @@ def _get_summarizer():
         model="sshleifer/distilbart-cnn-12-6",
         device=-1  # force CPU
     )
+
+def first_sentences(text: str, count: int = 3) -> str:
+    """The opening of a document, without needing a summarisation model."""
+    sentences = re.split(r"(?<=[.!?])\s+(?=[A-Z])", text)
+    return " ".join(sentences[:count])[:500].strip()
+
 
 def generate_summary(text: str, category: str = "general")->str:
     """
@@ -68,6 +77,10 @@ def generate_summary(text: str, category: str = "general")->str:
     if len(words) < 40:
         return f"Short Document Summary: {cleaned}"
         
+    if DEMO_MODE:
+        # The summarisation model needs more memory than free hosting offers
+        return f"Opening lines: {first_sentences(cleaned)}"
+
     summarizer = _get_summarizer()
     # Limit input size to fit model context (take first ~3000 chars)
     input_text = cleaned[:3000]
