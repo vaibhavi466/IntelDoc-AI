@@ -17,29 +17,45 @@ Image / PDF -> Tesseract OCR -> DistilBERT classifier -> entity extraction -> su
 3. **Extraction**: spaCy finds people and organisations. Regular expressions find dates, emails, phone numbers, invoice numbers and totals.
 4. **Summary**: letters and news articles go through DistilBART. The other types use a sentence template filled with the extracted details.
 
-There is also a set of keyword rules that can override the model when it is unsure. They are **off by default** (`RULE_THRESHOLD = 0` in `src/config.py`) because they have not yet been shown to improve results.
+There is also a set of keyword rules that can override the model when it is unsure. They are **off by default** (`RULE_THRESHOLD = 0` in `src/config.py`) because they did not improve results on the validation data.
 
 ## Results
 
-DistilBERT on 500 test documents, without the keyword rules:
+All models are scored on the same 2,984 test documents. The learned models were trained on the same 8,891 documents, with duplicates across splits removed.
+
+| Model | Accuracy | Macro F1 |
+|---|---|---|
+| TF-IDF + logistic regression (baseline) | 0.887 | 0.887 |
+| **DistilBERT** | **0.907** | **0.907** |
+
+The keyword rules were tested at several confidence thresholds on the validation data. None beat leaving them off.
+
+DistilBERT by class:
 
 | Class | Precision | Recall | F1 |
 |---|---|---|---|
-| email | 0.98 | 0.99 | 0.98 |
-| form | 0.92 | 0.79 | 0.85 |
-| invoice | 0.81 | 0.93 | 0.87 |
-| letter | 0.90 | 0.90 | 0.90 |
-| news_article | 0.95 | 0.94 | 0.94 |
-| resume | 0.97 | 0.97 | 0.97 |
-| **Accuracy / macro F1** | | | **0.918 / 0.918** |
+| email | 0.94 | 0.94 | 0.94 |
+| form | 0.85 | 0.83 | 0.84 |
+| invoice | 0.83 | 0.93 | 0.87 |
+| letter | 0.91 | 0.88 | 0.89 |
+| news_article | 0.93 | 0.90 | 0.92 |
+| resume | 0.99 | 0.96 | 0.98 |
 
 ![Confusion matrix](data/confusion_matrix.png)
 
-The most common mistake is reading a form as an invoice (11 of 84 forms).
+### Where it goes wrong
+
+- 156 of the 277 mistakes involve forms. The most common one is reading a form as an invoice (56 of 495 forms).
+- 56 mistakes are pages where OCR found fewer than 20 words. Others are garbled text, some of it apparently from rotated scans.
+- Half of the mistakes were made with over 90% confidence, so the confidence score alone is not enough to catch errors.
+
+### Fixing the evaluation
+
+The first version of this project scored 0.918 on 500 test documents. That dataset only used the first 100 files of each class and split in alphabetical order. On the full test set the same model scored 0.819. I rebuilt the dataset from all 15,021 scans, removed duplicates and retrained, which gave the 0.907 above.
 
 ## Limitations
 
-- With 500 test documents, the 95% interval on accuracy is roughly 89% to 94%.
+- With 2,984 test documents, the 95% interval on accuracy is roughly 90% to 92%.
 - The training documents are mostly older scanned business papers, using six of the RVL-CDIP categories. Results on modern digital documents may differ.
 - DistilBERT only sees the first 512 tokens, so later pages rarely affect the predicted type.
 - Entity extraction has not been measured on labelled data. It depends heavily on OCR quality, and the ₹ symbol is often lost.
@@ -77,6 +93,8 @@ python -m src.train_model       # fine-tune DistilBERT, tracked in MLflow
 python -m src.evaluate          # test metrics and confusion matrix
 python -m src.compare_models    # TF-IDF baseline vs rules vs DistilBERT vs both
 ```
+
+To train on a free GPU, use [the Colab notebook](notebooks/02_train_on_colab.ipynb).
 
 Run the tests with `python -m pytest`.
 
