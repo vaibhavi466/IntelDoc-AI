@@ -6,6 +6,10 @@
 
 IntelDoc AI reads a scanned document (image or PDF), works out what kind of document it is, pulls out the key details and writes a short summary. It handles six types: email, form, invoice, letter, news article and resume.
 
+**[Try the live demo](https://inteldoc-ai.streamlit.app)** with [this sample invoice](samples/sample_invoice.png), which is fictional. If the app is asleep, press the button to wake it up. Please do not upload private documents.
+
+![The app analysing the sample invoice](samples/demo_screenshot.png)
+
 ## How it works
 
 ```
@@ -59,7 +63,7 @@ The first version of this project scored 0.918 on 500 test documents. That datas
 - The training documents are mostly older scanned business papers, using six of the RVL-CDIP categories. Results on modern digital documents may differ.
 - DistilBERT only sees the first 512 tokens, so later pages rarely affect the predicted type.
 - Entity extraction has not been measured on labelled data. It depends heavily on OCR quality, and the ₹ symbol is often lost.
-- The app has no login. Everyone using the same deployment shares one history, so do not upload private documents to a public instance.
+- The app has no login. Everyone using the same deployment shares one history unless demo mode is on.
 
 ## Setup
 
@@ -75,13 +79,11 @@ source .venv/bin/activate       # macOS / Linux
 pip install -r requirements.txt
 ```
 
-The model weights are not stored in this repository. Train the model (below), or set `HF_MODEL_ID` to a copy hosted on Hugging Face. Then start the app:
+The model weights are [on Hugging Face](https://huggingface.co/Vaibhavi466/inteldoc-distilbert), not in this repository. To use them, set the environment variable `HF_MODEL_ID=Vaibhavi466/inteldoc-distilbert`, or train the model yourself (below). Then start the app:
 
 ```bash
 streamlit run app.py
 ```
-
-You can try it with [samples/sample_invoice.png](samples/sample_invoice.png), which is fictional.
 
 ### Running a public demo
 
