@@ -1,6 +1,6 @@
 import pytest
 
-from src.extraction import (extract_information, find_invoice_number, find_phones, find_total,
+from src.extraction import (extract_information, find_candidate, find_invoice_number, find_phones, find_total,
                             find_vendor, is_valid_name)
 
 
@@ -72,3 +72,13 @@ def test_table_headings_stay_out_of_invoice_names():
     assert info["Vendor"] == "Northwind Paper Supplies"
     assert "Bill" not in info.get("People/Names", [])
     assert not any("Quantity" in org for org in info.get("Organizations", []))
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("Asha Verma\nasha@example.com\nEXPERIENCE", "Asha Verma"),
+    ("DANIEL REYES\nData Analyst", "Daniel Reyes"),
+    ("CURRICULUM VITAE\nMary L. Jones\nBorn 1930", "Mary L. Jones"),
+    ("Software Engineer\nWork Experience\nBrightline", None),
+])
+def test_candidate_name(text, expected):
+    assert find_candidate(text) == expected

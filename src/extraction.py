@@ -23,7 +23,15 @@ LABEL_WORDS = set("""
     tax terms order po customer client name subject re cc sent attn screenshot click search
     image menu button user profile monday tuesday wednesday thursday friday saturday sunday
     january february march april may june july august september october november december
+    education experience employment projects skills certifications certification achievements
+    internship internships publications languages awards qualifications objective gpa cgpa
+    technical professional work relevant academic
 """.split())
+# Words that show a line at the top of a resume is not the person's name
+NOT_A_NAME = {"curriculum", "vitae", "resume", "engineer", "developer", "analyst", "manager", "designer",
+              "scientist", "consultant", "university", "college", "institute", "department", "summary", "profile",
+              "biographical", "sketch", "personal", "data", "date", "place", "about", "the", "and", "dean",
+              "corporation", "company", "associates", "inc", "inc."}
 # Table headings: a "name" containing one of these is a misread table row
 TABLE_WORDS = {"subtotal", "quantity", "qty", "description", "amount"}
 # Two to six words made of letters, with a company word at the end
@@ -109,6 +117,17 @@ def find_vendor(text: str) -> str | None:
     return None
 
 
+def find_candidate(text: str) -> str | None:
+    """The person a resume is about: one of the first lines, if it looks like a name."""
+    lines = [clean_ocr_text(line) for line in text.splitlines()]
+    for line in [ln for ln in lines if ln][:3]:
+        words = line.split()
+        if (2 <= len(words) <= 4 and all(re.fullmatch(r"[A-Z][A-Za-z.'-]*", w) for w in words)
+                and is_valid_name(line) and not NOT_A_NAME.intersection(line.lower().split())):
+            return line.title() if line.isupper() else line
+    return None
+
+
 def extract_information(text: str, category: str) -> dict:
     """
     Extracts important information from document text based on predicted category.
@@ -126,14 +145,9 @@ def extract_information(text: str, category: str) -> dict:
     people = unique(p for p in raw_people if is_valid_name(p) and not re.search(r"\d", p))
     orgs = unique(o for o in raw_orgs if is_valid_name(o))
 
-    # Deduplicate substrings: if "Google" and "Google Inc." both exist, keep "Google Inc."
-    def remove_substrings(ent_list):
-        sorted_ents = sorted(ent_list, key=len, reverse=True)
-        keep = []
-        for ent in sorted_ents:
-            if not any(ent in other for other in keep):
-                keep.append(ent)
-        return keep
+    # If "Google" and "Google Inc." both exist, keep "Google Inc.", in document order
+    def remove_substrings(names):
+        return [n for n in names if not any(n != other and n in other for other in names)]
 
     people = remove_substrings(people)
     orgs = remove_substrings(orgs)
@@ -179,6 +193,9 @@ def extract_information(text: str, category: str) -> dict:
             results["Total Amount"] = total
 
     elif category == "resume":
+        candidate = find_candidate(text)
+        if candidate:
+            results = {"Name": candidate, **results}
         linkedin = re.findall(r"linkedin\.com/in/[\w\-]+", text, re.IGNORECASE)
         if linkedin:
             results["LinkedIn"] = linkedin[0]

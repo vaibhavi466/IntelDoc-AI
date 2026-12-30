@@ -51,12 +51,9 @@ def generate_summary(text: str, category: str = "general")->str:
 
     elif category == "resume":
         info = extract_information(text, "resume")
-        name = info.get("People/Names", ["Candidate"])[0]
-        orgs = ", ".join(info.get("Organizations", []))
-        orgs_str = f" with experience at {orgs}" if orgs else ""
-        email = info.get("Emails", [""])[0]
-        email_str = f" (Contact: {email})" if email else ""
-        return f"Structured Summary: Professional resume of {name}{orgs_str}{email_str}."
+        name = f" of {info['Name']}" if info.get("Name") else ""
+        email = f" (Contact: {info['Emails'][0]})" if info.get("Emails") else ""
+        return f"Structured Summary: Professional resume{name}{email}."
 
     elif category == "email":
         info = extract_information(text, "email")
