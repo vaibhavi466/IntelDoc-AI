@@ -28,10 +28,30 @@ def test_dataset_is_clean_and_can_resume(tmp_path, monkeypatch):
     assert len(pd.read_csv(out)) == 2
     assert len(seen) == 4
 
-    # A second run has nothing left to read and gives the same result
+    # A second run only looks at the blank image again and gives the same result
     again = cd.create_dataset(str(raw), str(out), workers=2)
-    assert len(seen) == 4
+    assert len(seen) == 5 and "blank" in seen[-1]
     assert again.equals(df)
+
+
+def test_failed_image_is_retried(tmp_path, monkeypatch):
+    raw, out = tmp_path / "raw", tmp_path / "out" / "data.csv"
+    make_images(raw, "train", ["flaky.png", "broken.png"])
+    calls = []
+
+    def fake_ocr(path):
+        calls.append(path)
+        if "broken" in path or sum("flaky" in c for c in calls) < 2:
+            raise OSError("The handle is invalid")
+        return "some text"
+
+    monkeypatch.setattr(cd, "extract_text", fake_ocr)
+    df = cd.create_dataset(str(raw), str(out), workers=1)
+    assert df["filename"].tolist() == ["flaky.png"]
+    # The broken image is not recorded, so the next run tries it again
+    before = len(calls)
+    cd.create_dataset(str(raw), str(out), workers=1)
+    assert len(calls) == before + cd.ATTEMPTS
 
 
 def test_per_class_limit(tmp_path):

@@ -8,22 +8,11 @@ if _tesseract_path:
     pytesseract.pytesseract.tesseract_cmd = _tesseract_path
 
 def extract_text(image_path: str) -> str:
-    """
-    Reads an image from the path and returns the text string.
-    """
-    try:
-        # 1. Load the image
-        img = Image.open(image_path)
-        
-        # 2. Convert to text using Tesseract
-        text = pytesseract.image_to_string(img)
-        
-        return text
-    
-    except Exception as e:
-        print(f"Error processing {image_path}: {e}")
-        return ""
-    
+    """Read an image and return its text. Raises an error if it cannot be read."""
+    with Image.open(image_path) as img:
+        return pytesseract.image_to_string(img)
+
+
 if __name__ == "__main__":
     
     
