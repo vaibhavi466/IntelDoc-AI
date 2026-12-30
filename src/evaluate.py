@@ -1,6 +1,7 @@
 import torch  # keep first: importing it later fails on Windows (WinError 1114)
 import json
 import os
+os.environ["MPLBACKEND"] = "Agg"  # charts are only saved to files; Colab sets a backend that fails here
 import pandas as pd
 import seaborn as sns
 import matplotlib.pyplot as plt
